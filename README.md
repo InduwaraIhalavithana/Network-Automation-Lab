@@ -98,7 +98,7 @@ sudo rm /etc/netplan/99-static.yaml && sudo reboot   # back to DHCP (.103)
 
 ## License
 
-[MIT](LICENSE)
+Copyright (c) 2026 Induwara Ihalavithana. All rights reserved.
 
 ## Author
 
