@@ -1,48 +1,34 @@
 # Network Automation Lab
 
-Configuring a server's network **by hand with Netplan**, then doing the same job **automatically with Ansible**, from a second machine and without logging in to the server.
+A server's network set up **by hand with Netplan**, then changed **with one Ansible command** from a second machine, without logging in to the server. Coursework for CST 436-2 System Administration and Maintenance, Uva Wellassa University of Sri Lanka.
 
 [![Demo video: manual vs automated network setup](media/thumbnail.png)](https://lnkd.in/p/gkB9Xt8K)
 
-*Click the image to watch the 2-minute demo on LinkedIn (captions explain each step), or [download the video](media/demo.mp4?raw=1).*
+**[Demo video](https://lnkd.in/p/gkB9Xt8K)** (2 minutes, captioned) · [download](media/demo.mp4?raw=1)
 
-Built for **CST 436-2 System Administration and Maintenance**, BSc (Hons) Computer Science & Technology, Uva Wellassa University of Sri Lanka.
-
-## What the demo shows
-
-| | Manual (Part 1) | Automated (Part 2) |
+| | Manual | Automated |
 |---|---|---|
-| Where you work | On the server itself | On a separate control node |
-| Tool | Netplan | Ansible playbook (pushes a Netplan file) |
-| What changes | `.103` (DHCP) → `.50` (static) | `.50` → `.50` + `.60`, new DNS servers |
-| Effort for 100 servers | 100 logins, 100 edits | The same one command |
+| Where you work | On the server | On a control node |
+| Tool | Netplan | Ansible playbook that pushes a Netplan file |
+| Change | `.103` (DHCP) to `.50` (static) | adds `.60` and new DNS servers |
+| 100 servers | 100 logins and edits | The same one command |
 
-## Lab setup
+## Setup
 
-Two Ubuntu Server VMs in VirtualBox on one laptop. Each VM has two network adapters: **NAT** for internet and **Host-only** for a private lab network (`192.168.56.0/24`).
+Two Ubuntu Server VMs in VirtualBox, each with a NAT adapter (internet) and a host-only one (`192.168.56.0/24`). `target` is a full clone of `control` with new MAC addresses, hostname and machine ID.
 
 ```mermaid
 flowchart LR
-    subgraph Laptop["Laptop · VirtualBox · host-only network 192.168.56.0/24"]
-        C["control<br/>Ubuntu Server + Ansible<br/>192.168.56.102"]
-        T["target<br/>Ubuntu Server<br/>192.168.56.103 → .50 → .50 + .60"]
-        C -- "SSH (key-based)" --> T
-    end
+    C["control<br/>Ansible<br/>192.168.56.102"] -- "SSH keys" --> T["target<br/>.103, then .50, then .50 + .60"]
 ```
-
-The `target` VM is a full clone of `control` with new MAC addresses, a new hostname and a new machine ID.
-
-## Files
 
 | Path | Purpose |
 |---|---|
-| `netplan/99-static.yaml` | Part 1: static IP `.50`, written by hand on the target |
-| `netplan/50-dhcp.yaml` | Clean DHCP config for the cloned VM (see Troubleshooting) |
-| `netplan/60-internet.yaml` | Internet on the NAT adapter after an offline install |
-| `ansible/inventory.ini` | Which machine Ansible manages, and as which user |
-| `ansible/playbook.yml` | Copies the new Netplan file to the target and applies it (only when the file changed) |
-| `ansible/99-static.yaml` | The settings the playbook pushes: `.50` + `.60` and new DNS |
-| `media/` | Demo video and thumbnail |
+| `netplan/99-static.yaml` | Static `.50`, written by hand |
+| `netplan/50-dhcp.yaml` | Clean DHCP config for the clone |
+| `netplan/60-internet.yaml` | Internet on the NAT adapter |
+| `ansible/inventory.ini`, `playbook.yml` | Which machine, and what to do (applies only if the file changed) |
+| `ansible/99-static.yaml` | The settings the playbook pushes |
 
 ## Run it yourself
 
@@ -79,22 +65,22 @@ sudo rm /etc/netplan/99-static.yaml && sudo reboot   # back to DHCP (.103)
 
 ## Troubleshooting (problems I actually hit)
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| Ubuntu install stuck for hours at "installing kernel"; a green turtle icon in VirtualBox | Windows Hyper-V was running underneath VirtualBox | Turn off Hyper-V, Virtual Machine Platform, Windows Hypervisor Platform and Memory Integrity; run `bcdedit /set hypervisorlaunchtype off`; restart. Install with the NAT cable unplugged so the installer works offline |
-| `ping google.com`: temporary failure in name resolution | Offline install left the NAT adapter without a config | Add `netplan/60-internet.yaml` and `sudo netplan apply` |
-| `rm /etc/machine-id` fails on the clone | Permission or file in use | `sudo truncate -s 0 /etc/machine-id && sudo systemd-machine-id-setup` |
-| `netplan apply`: cannot find unique matching interface | The clone's installer config still matched the original VM's MAC addresses | Move the installer's file out of `/etc/netplan` and use `netplan/50-dhcp.yaml` |
-| Ansible: `Could not match supplied host pattern` | Typo in the inventory group name | First line of `inventory.ini` must be exactly `[servers]` |
-| Ansible: `Timeout waiting for privilege escalation prompt` | Newer Ubuntu ships `sudo-rs`, whose prompt Ansible did not recognise | On the target: `sudo update-alternatives --set sudo /usr/bin/sudo.ws` |
-| Ansible: `Could not find or access '99-static.yaml'` | File saved as `.yml` | `mv 99-static.yml 99-static.yaml` |
+| Symptom | Fix |
+|---|---|
+| Ubuntu install stuck at "installing kernel", turtle icon in VirtualBox (Hyper-V underneath) | Turn off Hyper-V, Virtual Machine Platform, Windows Hypervisor Platform and Memory Integrity; `bcdedit /set hypervisorlaunchtype off`; restart; install with the NAT cable unplugged |
+| `ping google.com` fails after an offline install | Add `netplan/60-internet.yaml`, then `sudo netplan apply` |
+| `rm /etc/machine-id` fails on the clone | `sudo truncate -s 0 /etc/machine-id && sudo systemd-machine-id-setup` |
+| `netplan apply`: cannot find unique matching interface (old MAC addresses) | Move the installer's file out of `/etc/netplan` and use `netplan/50-dhcp.yaml` |
+| `Could not match supplied host pattern` | First line of `inventory.ini` must be exactly `[servers]` |
+| `Timeout waiting for privilege escalation prompt` (`sudo-rs`) | `sudo update-alternatives --set sudo /usr/bin/sudo.ws` |
+| `Could not find or access '99-static.yaml'` | The file was saved as `.yml`; rename it |
 
 ## What I learned
 
-- Automation trades a little setup for speed and consistency: the same playbook gives the same result on 1 machine or 1,000, with no typos.
-- Order of Netplan files matters: `99-` overrides `50-`, so the static file wins.
-- Plan changes so the connection you depend on survives them (add an IP before removing one).
-- Cloning a VM copies more than files: MAC-based configs, hostnames and machine IDs all need attention.
+- The same playbook gives the same result on one machine or a thousand, with no typos.
+- Netplan files are read in order: `99-` overrides `50-`.
+- Add the new IP before removing the old one, so your own connection survives.
+- A clone copies MAC-based settings, hostname and machine ID; change them all.
 
 ## License
 
